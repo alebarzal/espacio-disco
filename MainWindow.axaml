@@ -1,0 +1,367 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:EspacioDisco"
+        xmlns:mi="using:Material.Icons.Avalonia"
+        x:Class="EspacioDisco.MainWindow"
+        Title="Espacio en disco" Width="1440" Height="900" MinWidth="1040" MinHeight="660"
+        WindowStartupLocation="CenterScreen" Background="#15161A" Icon="/app.ico">
+
+    <Window.Resources>
+        <SolidColorBrush x:Key="Card" Color="#1E2026"/>
+        <SolidColorBrush x:Key="CardBorder" Color="#2B2E37"/>
+        <SolidColorBrush x:Key="Dim" Color="#9AA0AC"/>
+        <SolidColorBrush x:Key="Inner" Color="#252830"/>
+
+        <DataTemplate x:Key="ItemTpl" x:DataType="local:ItemVM">
+            <DockPanel Margin="0,5" Background="Transparent">
+                <CheckBox DockPanel.Dock="Left" IsVisible="{Binding ShowCheck}" IsChecked="{Binding IsChecked, Mode=OneTime}"
+                          Click="Review_Click" MinWidth="0" Padding="0" Margin="0,0,6,0" VerticalAlignment="Top"
+                          ToolTip.Tip="Revisado: pásalo a «Se puede borrar»"/>
+                <Border DockPanel.Dock="Left" Width="26" Height="26" CornerRadius="6" Background="{Binding Color}" VerticalAlignment="Top" Margin="0,1,10,0">
+                    <mi:MaterialIcon Kind="{Binding Icon}" Width="15" Height="15" Foreground="White"/>
+                </Border>
+                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" MinWidth="64" Margin="10,0,0,0">
+                    <TextBlock Text="{Binding SizeText}" FontWeight="SemiBold" HorizontalAlignment="Right" FontSize="13"/>
+                    <TextBlock Text="{Binding PctText}" Foreground="{StaticResource Dim}" HorizontalAlignment="Right" FontSize="11" Margin="0,3,0,0"/>
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="13"/>
+                    <local:Bar Height="4" Margin="0,5,0,4" Value="{Binding Fraction}" Fill="{Binding Color}"/>
+                    <TextBlock Text="{Binding Detail}" ToolTip.Tip="{Binding Detail}" FontSize="11" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </DockPanel>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Window.Styles>
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="{StaticResource Card}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource CardBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="14"/>
+        </Style>
+        <Style Selector="ListBox.items">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+        </Style>
+        <Style Selector="ListBox.items ListBoxItem">
+            <Setter Property="Padding" Value="8,1"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
+        <Style Selector="TabItem">
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="Padding" Value="9,2"/>
+        </Style>
+        <Style Selector="Button.flat">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style Selector="mi|MaterialIcon.btn">
+            <Setter Property="Width" Value="16"/>
+            <Setter Property="Height" Value="16"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+        </Style>
+    </Window.Styles>
+
+    <Grid Margin="18,12,18,18" RowDefinitions="Auto,Auto,*">
+
+        <!-- Cabecera -->
+        <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+                <Image Source="/app.ico" Width="26" Height="26"/>
+                <TextBlock Text="Espacio en disco" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border x:Name="AdminBadge" IsVisible="False" Background="#2A3A26" CornerRadius="4" Padding="8,2" VerticalAlignment="Center">
+                    <TextBlock Text="Administrador" Foreground="#9BD67A" FontSize="11" FontWeight="SemiBold"/>
+                </Border>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Click="BtnFolder_Click" Padding="12,6">
+                    <StackPanel Orientation="Horizontal">
+                        <mi:MaterialIcon Kind="FolderSearch" Classes="btn"/>
+                        <TextBlock Text="Analizar una carpeta…"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="BtnAdmin" Click="BtnAdmin_Click" Padding="12,6">
+                    <StackPanel Orientation="Horizontal">
+                        <mi:MaterialIcon Kind="ShieldAccount" Classes="btn"/>
+                        <TextBlock x:Name="BtnAdminText" Text="Reiniciar como administrador"/>
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Unidades -->
+        <ItemsControl x:Name="DrivesList" Grid.Row="1" Margin="0,14,0,14">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:DriveVM">
+                    <Button Click="Drive_Click" Tag="{Binding}" Width="260" Margin="0,0,10,0" Padding="14,10"
+                            HorizontalContentAlignment="Stretch" ToolTip.Tip="Analizar esta unidad">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <mi:MaterialIcon Kind="Harddisk" Classes="btn"/>
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            <local:Bar Height="6" Margin="0,8,0,6" Value="{Binding UsedFraction}" Fill="{Binding BarBrush}"/>
+                            <TextBlock Text="{Binding Text}" FontSize="12" Foreground="{StaticResource Dim}"/>
+                        </StackPanel>
+                    </Button>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Contenido -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,14,460">
+
+            <Border Classes="card">
+                <Grid RowDefinitions="Auto,Auto,*">
+                    <DockPanel x:Name="NavBar" IsEnabled="False">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                            <ToggleButton x:Name="TglRings" IsChecked="True" Click="View_Click" Padding="10,5" ToolTip.Tip="Gráfica de anillos">
+                                <StackPanel Orientation="Horizontal">
+                                    <mi:MaterialIcon Kind="ChartDonut" Classes="btn"/>
+                                    <TextBlock Text="Anillos"/>
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton x:Name="TglBlocks" Click="View_Click" Padding="10,5" ToolTip.Tip="Mapa de bloques">
+                                <StackPanel Orientation="Horizontal">
+                                    <mi:MaterialIcon Kind="ViewQuilt" Classes="btn"/>
+                                    <TextBlock Text="Bloques"/>
+                                </StackPanel>
+                            </ToggleButton>
+                        </StackPanel>
+                        <Button x:Name="BtnUp" DockPanel.Dock="Left" Click="BtnUp_Click" Padding="8,5" Margin="0,0,8,0" ToolTip.Tip="Subir un nivel" VerticalAlignment="Center">
+                            <mi:MaterialIcon Kind="ArrowUp" Width="16" Height="16"/>
+                        </Button>
+                        <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" VerticalAlignment="Center">
+                            <ItemsControl x:Name="Crumbs">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="local:CrumbVM">
+                                        <StackPanel Orientation="Horizontal">
+                                            <mi:MaterialIcon Kind="ChevronRight" Width="14" Height="14" Foreground="{StaticResource Dim}" IsVisible="{Binding ShowSeparator}"/>
+                                            <Button Classes="flat" Content="{Binding Name}" Tag="{Binding Node}" Click="Crumb_Click" Padding="8,4"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                    <TextBlock x:Name="Summary" Grid.Row="1" Foreground="{StaticResource Dim}" Margin="2,8,0,0" TextWrapping="Wrap" FontSize="12"/>
+                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                        <local:SunburstChart x:Name="Chart"/>
+                        <local:TreemapChart x:Name="Tree" IsVisible="False"/>
+                        <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="440">
+                            <mi:MaterialIcon Kind="ChartDonut" Width="80" Height="80" Foreground="#3A3F4B" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Elige una unidad para empezar" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,8"/>
+                            <TextBlock Foreground="{StaticResource Dim}" TextWrapping="Wrap" TextAlignment="Center" FontSize="13"
+                                       Text="Pulsa una de las unidades de arriba. Verás en anillos o en bloques qué ocupa cada carpeta; haz clic para entrar en ella y clic derecho para borrar lo que sobre."/>
+                        </StackPanel>
+                        <Border x:Name="ScanOverlay" IsVisible="False" Background="#F21E2026" CornerRadius="8">
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="480">
+                                <TextBlock x:Name="ScanTitle" FontSize="20" FontWeight="SemiBold" Text="Analizando…" TextTrimming="CharacterEllipsis"/>
+                                <ProgressBar x:Name="ScanBar" Height="6" MinHeight="6" Margin="0,16,0,12" Minimum="0" Maximum="1"/>
+                                <TextBlock x:Name="ScanStats" FontSize="13"/>
+                                <TextBlock x:Name="ScanPath" FontSize="11" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis" Margin="0,6,0,18"/>
+                                <Button Content="Cancelar" Click="CancelScan_Click" HorizontalAlignment="Left" Padding="16,6"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Column="2" RowDefinitions="*,12,Auto">
+                <Border Classes="card" Padding="8,4,8,8">
+                    <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged" Padding="0">
+                        <TabItem Header="Contenido">
+                            <ListBox x:Name="ItemsList" Classes="items" ItemTemplate="{StaticResource ItemTpl}" Margin="0,6,0,0"
+                                     SelectionChanged="List_SelectionChanged" DoubleTapped="List_DoubleTapped"
+                                     ContextRequested="List_ContextRequested" KeyDown="List_KeyDown"/>
+                        </TabItem>
+
+                        <TabItem Header="Consejos" x:Name="AdviceTab">
+                            <DockPanel Margin="0,6,0,0">
+                                <TextBlock x:Name="AdviceSummary" DockPanel.Dock="Top" TextWrapping="Wrap" FontSize="12.5" Margin="4,0,4,8"
+                                           Text="Analiza una unidad o carpeta para ver qué puedes borrar."/>
+                                <WrapPanel x:Name="AdviceButtons" DockPanel.Dock="Top" Margin="2,0,0,10" IsVisible="False">
+                                    <Button x:Name="BtnDeleteSafe" Classes="accent" Click="DeleteSafe_Click" Padding="12,6" Margin="0,0,8,6"
+                                            ToolTip.Tip="Mueve a la papelera todo lo de los grupos verdes, incluido lo que has marcado como revisado">
+                                        <StackPanel Orientation="Horizontal">
+                                            <mi:MaterialIcon Kind="Delete" Classes="btn"/>
+                                            <TextBlock x:Name="BtnDeleteSafeText" Text="Borrar lo que se puede borrar"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="BtnDeleteReview" Click="DeleteReview_Click" Padding="12,6" Margin="0,0,8,6"
+                                            ToolTip.Tip="Mueve a la papelera también todo lo de «Revisa antes», aunque no lo hayas marcado como revisado">
+                                        <StackPanel Orientation="Horizontal">
+                                            <mi:MaterialIcon Kind="Alert" Classes="btn" Foreground="#F0A83C"/>
+                                            <TextBlock x:Name="BtnDeleteReviewText" Text="Borrar también lo de revisar"/>
+                                        </StackPanel>
+                                    </Button>
+                                </WrapPanel>
+                                <ScrollViewer x:Name="AdviceScroll" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl x:Name="AdviceGroups" Margin="0,0,10,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="local:GroupVM">
+                                                <Border Background="{StaticResource Inner}" CornerRadius="8" Padding="4" Margin="0,0,0,8"
+                                                        BorderBrush="{Binding BadgeBrush}" BorderThickness="3,0,0,0">
+                                                    <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                                        <Expander.Header>
+                                                            <Grid ColumnDefinitions="*,Auto">
+                                                                <StackPanel>
+                                                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                                                        <mi:MaterialIcon Kind="{Binding Icon}" Width="12" Height="12" Foreground="{Binding BadgeBrush}"/>
+                                                                        <TextBlock Text="{Binding Badge}" Foreground="{Binding BadgeBrush}" FontSize="10.5" FontWeight="Bold"/>
+                                                                    </StackPanel>
+                                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13.5" Margin="0,2,0,0"/>
+                                                                </StackPanel>
+                                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,6,0">
+                                                                    <TextBlock Text="{Binding TotalText}" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                                                                    <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{StaticResource Dim}" HorizontalAlignment="Right"/>
+                                                                </StackPanel>
+                                                            </Grid>
+                                                        </Expander.Header>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource Dim}" Margin="2,0,0,6"/>
+                                                            <ListBox ItemsSource="{Binding Items}" Classes="items" ItemTemplate="{StaticResource ItemTpl}"
+                                                                     ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                                                     SelectionChanged="List_SelectionChanged" DoubleTapped="List_DoubleTapped"
+                                                                     ContextRequested="List_ContextRequested" KeyDown="List_KeyDown"/>
+                                                            <TextBlock Text="{Binding MoreText}" FontSize="11" Foreground="{StaticResource Dim}" Margin="2,4,0,0" IsVisible="{Binding HasMore}"/>
+                                                            <Button Content="{Binding ActionText}" IsVisible="{Binding HasAction}" Tag="{Binding}"
+                                                                    Click="GroupAction_Click" HorizontalAlignment="Left" Padding="12,5" Margin="0,8,0,2"/>
+                                                        </StackPanel>
+                                                    </Expander>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </TabItem>
+
+                        <TabItem Header="Más grandes" x:Name="BigTab">
+                            <DockPanel Margin="0,6,0,0">
+                                <TextBlock DockPanel.Dock="Top" Foreground="{StaticResource Dim}" FontSize="12" Margin="4,0,0,6" TextWrapping="Wrap"
+                                           Text="Los 300 archivos que más ocupan en todo lo analizado. Doble clic para ver dónde están."/>
+                                <ListBox x:Name="BigList" Classes="items" ItemTemplate="{StaticResource ItemTpl}"
+                                         SelectionChanged="List_SelectionChanged" DoubleTapped="List_DoubleTapped"
+                                         ContextRequested="List_ContextRequested" KeyDown="List_KeyDown"/>
+                            </DockPanel>
+                        </TabItem>
+
+                        <TabItem Header="Por tipo" x:Name="TypesTab">
+                            <Grid Margin="0,6,0,0" RowDefinitions="210,Auto,Auto,*">
+                                <local:SunburstChart x:Name="TypeChart" Rings="1" InnerFraction="0.58" SimpleCenter="True"/>
+                                <ItemsControl x:Name="TypeLegend" Grid.Row="1" Margin="0,8,0,4">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="local:ItemVM">
+                                            <Button Tag="{Binding Node}" Click="TypeLegend_Click" Margin="0,0,6,6" Padding="8,4">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <Ellipse Width="9" Height="9" Fill="{Binding Color}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding Name}" FontSize="12"/>
+                                                    <TextBlock Text="{Binding SizeText}" FontSize="12" Foreground="{StaticResource Dim}"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="TypeTitle" Grid.Row="2" FontWeight="SemiBold" Margin="4,4,0,4" Text="Elige un tipo para ver sus archivos más grandes"/>
+                                <ListBox x:Name="TypeFiles" Grid.Row="3" Classes="items" ItemTemplate="{StaticResource ItemTpl}"
+                                         SelectionChanged="List_SelectionChanged" DoubleTapped="List_DoubleTapped"
+                                         ContextRequested="List_ContextRequested" KeyDown="List_KeyDown"/>
+                            </Grid>
+                        </TabItem>
+
+                        <TabItem Header="Limpieza" x:Name="CleanTab">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                                <StackPanel Margin="2,0,10,0">
+                                    <TextBlock Foreground="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="2,0,0,10"
+                                               Text="Sitios que se pueden vaciar sin riesgo. Siempre se pide confirmación y los archivos en uso se saltan."/>
+                                    <ItemsControl x:Name="CleanList">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="local:CleanItem">
+                                                <Border Background="{StaticResource Inner}" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
+                                                    <Grid ColumnDefinitions="30,*,Auto">
+                                                        <mi:MaterialIcon Kind="{Binding Icon}" Width="18" Height="18" VerticalAlignment="Top" Margin="0,1,0,0" Foreground="#7FB4FF"/>
+                                                        <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding Description}" FontSize="11.5" Foreground="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                                            <TextBlock Text="{Binding AdminNote}" IsVisible="{Binding HasAdminNote}" FontSize="11" Foreground="#F0A83C" Margin="0,2,0,0"/>
+                                                            <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatus}" FontSize="11" Foreground="#9BD67A" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" MinWidth="86">
+                                                            <TextBlock Text="{Binding SizeText}" FontWeight="SemiBold" HorizontalAlignment="Right" Margin="0,0,0,6"/>
+                                                            <Button Content="{Binding ButtonText}" IsEnabled="{Binding CanRun}" Tag="{Binding}" Click="Clean_Click"
+                                                                    HorizontalAlignment="Right" Padding="12,4"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock x:Name="ToolsTitle" Text="Herramientas del sistema" FontWeight="SemiBold" Margin="2,10,0,8"/>
+                                    <WrapPanel x:Name="ToolButtons"/>
+                                    <TextBlock x:Name="HiberNote" Foreground="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap" Margin="2,4,0,0"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+                    </TabControl>
+                </Border>
+
+                <!-- Selección -->
+                <Border Grid.Row="2" Classes="card">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock x:Name="SelSize" DockPanel.Dock="Right" FontWeight="SemiBold" FontSize="15" Margin="8,0,0,0"/>
+                            <TextBlock x:Name="SelName" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" Text="Nada seleccionado"/>
+                        </DockPanel>
+                        <TextBlock x:Name="SelPath" Foreground="{StaticResource Dim}" FontSize="11.5" TextTrimming="CharacterEllipsis" Margin="0,3,0,10"/>
+                        <Border x:Name="AdviceBox" IsVisible="False" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
+                            <Grid ColumnDefinitions="26,*">
+                                <mi:MaterialIcon x:Name="AdviceIcon" Width="17" Height="17" VerticalAlignment="Top" Margin="0,1,0,0"/>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock x:Name="AdviceLabel" FontSize="10.5" FontWeight="Bold"/>
+                                    <TextBlock x:Name="AdviceText" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <WrapPanel x:Name="SelActions" IsEnabled="False">
+                            <Button Click="SelExplorer_Click" Margin="0,0,6,6" Padding="10,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <mi:MaterialIcon Kind="FolderOpen" Classes="btn"/>
+                                    <TextBlock x:Name="SelExplorerText" Text="Explorador"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Click="SelRecycle_Click" Margin="0,0,6,6" Padding="10,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <mi:MaterialIcon Kind="Delete" Classes="btn"/>
+                                    <TextBlock Text="A la papelera"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Click="SelDelete_Click" Margin="0,0,6,6" Padding="10,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <mi:MaterialIcon Kind="Close" Classes="btn" Foreground="#E85D55"/>
+                                    <TextBlock Text="Eliminar definitivamente"/>
+                                </StackPanel>
+                            </Button>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

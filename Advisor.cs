@@ -1,4 +1,5 @@
-using System.Windows.Media;
+using Avalonia.Media;
+using Material.Icons;
 
 namespace EspacioDisco;
 
@@ -28,8 +29,8 @@ public static class Advisor
     private static readonly StringComparer Ic = StringComparer.OrdinalIgnoreCase;
     private static readonly HashSet<string> Archives = new(Ic) { ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".cab" };
     private static readonly HashSet<string> DiskImages = new(Ic) { ".iso", ".img", ".bin", ".cue", ".nrg", ".dmg", ".wbfs", ".nsp", ".xci", ".cso", ".chd" };
-    private static readonly HashSet<string> VirtualDisks = new(Ic) { ".vhd", ".vhdx", ".avhdx", ".vmdk", ".vdi", ".qcow2" };
-    private static readonly HashSet<string> Installers = new(Ic) { ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle" };
+    private static readonly HashSet<string> VirtualDisks = new(Ic) { ".vhd", ".vhdx", ".avhdx", ".vmdk", ".vdi", ".qcow2", ".hdd", ".sparsebundle" };
+    private static readonly HashSet<string> Installers = new(Ic) { ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".dmg", ".pkg" };
     // Carpetas de datos de herramientas en el perfil del usuario: se tratan como datos de programas.
     private static readonly HashSet<string> ToolDataDirs = new(Ic) { ".android", ".nuget", ".m2", ".cargo", ".rustup", ".vscode", ".docker", ".minikube", ".ollama", ".cache" };
     private static readonly HashSet<string> AlwaysRegenerable = new(Ic) { "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".next", ".nuxt", ".parcel-cache", ".turbo", ".angular" };
@@ -38,6 +39,21 @@ public static class Advisor
 
     private static Zone Child(Zone z, string name, bool parentIsDriveRoot)
     {
+        if (Native.IsMac)
+        {
+            if (parentIsDriveRoot)
+            {
+                if (name is "System" or "usr" or "bin" or "sbin" or "private" or "dev" or "Volumes" or "cores" or "etc" or "var") return z | Zone.System;
+                if (name is "Applications" or "opt") return z | Zone.Programs;
+                if (name is "Library") return z | Zone.AppData;
+            }
+            if (Ic.Equals(name, "Library") || ToolDataDirs.Contains(name)) return z | Zone.AppData;
+            if (Ic.Equals(name, ".Trash")) return z | Zone.System;
+            if (Ic.Equals(name, "Downloads") || Ic.Equals(name, "Descargas")) return z | Zone.Downloads;
+            if (Ic.Equals(name, "Applications") && (z & Zone.AppData) == 0) return z | Zone.Programs;
+            if (Ic.Equals(name, "steamapps")) return z | Zone.Games;
+            return z;
+        }
         if (parentIsDriveRoot)
         {
             if (Ic.Equals(name, "Windows") || Ic.Equals(name, "$Recycle.Bin") || Ic.Equals(name, "System Volume Information")
@@ -188,7 +204,7 @@ public static class Advisor
         public readonly SuggestionGroup VDisks = new()
         {
             Title = "Discos virtuales y emuladores", Verdict = Verdict.Keep,
-            Description = "Discos de emuladores o máquinas virtuales (Play Games, MuMu, BlueStacks, Android, WSL…). Si lo borras a mano el programa se rompe: libera espacio desde el propio programa o desinstalándolo.",
+            Description = "Discos de emuladores o máquinas virtuales (Play Games, MuMu, BlueStacks, Android, WSL, Docker, Parallels…). Si lo borras a mano el programa se rompe: libera espacio desde el propio programa o desinstalándolo.",
         };
         public readonly SuggestionGroup Games = new()
         {
@@ -198,12 +214,16 @@ public static class Advisor
         public readonly SuggestionGroup Programs = new()
         {
             Title = "Programas grandes", Verdict = Verdict.Keep, Action = GroupAction.Apps,
-            Description = "Para quitarlos, desinstálalos desde Configuración → Aplicaciones; borrar la carpeta deja el programa roto.",
+            Description = Native.IsMac
+                ? "Para quitar una app, muévela a la papelera (clic derecho). Algunas, como Adobe, Office o antivirus, traen su propio desinstalador que limpia mejor."
+                : "Para quitarlos, desinstálalos desde Configuración → Aplicaciones; borrar la carpeta deja el programa roto.",
         };
         public readonly SuggestionGroup System = new()
         {
             Title = "Archivos de Windows", Verdict = Verdict.Keep,
-            Description = "Memoria virtual e hibernación. No se borran a mano; la hibernación se puede desactivar desde la pestaña Limpieza.",
+            Description = Native.IsMac
+                ? "Memoria virtual e imagen de reposo de macOS. Las gestiona el sistema: no se borran a mano."
+                : "Memoria virtual e hibernación. No se borran a mano; la hibernación se puede desactivar desde la pestaña Limpieza.",
         };
         public readonly Dictionary<(string, long), List<Node>> Dups = new();
     }
@@ -211,8 +231,9 @@ public static class Advisor
     private static void Walk(Node d, Zone z, bool isDriveRoot, bool claimed, Groups g)
     {
         if (d.Children == null) return;
-        bool programsRoot = (z & Zone.Programs) != 0 && d.Parent?.Parent == null && d.Parent != null
-                            && (Ic.Equals(d.Name, "Program Files") || Ic.Equals(d.Name, "Program Files (x86)"));
+        bool programsRoot = (z & Zone.Programs) != 0 && d.Parent != null && (Native.IsMac
+            ? Ic.Equals(d.Name, "Applications")
+            : d.Parent.Parent == null && (Ic.Equals(d.Name, "Program Files") || Ic.Equals(d.Name, "Program Files (x86)")));
         bool gamesRoot = (z & Zone.Games) != 0 && (Ic.Equals(d.Name, "common") || Ic.Equals(d.Name, "Epic Games") || Ic.Equals(d.Name, "XboxGames"));
 
         foreach (var c in d.Children)
@@ -256,6 +277,11 @@ public static class Advisor
         if (isDriveRoot && (Ic.Equals(f.Name, "pagefile.sys") || Ic.Equals(f.Name, "hiberfil.sys") || Ic.Equals(f.Name, "swapfile.sys")))
         {
             g.System.Items.Add((f, Ic.Equals(f.Name, "hiberfil.sys") ? "Hibernación: se puede desactivar en Limpieza" : "Memoria virtual de Windows"));
+            return;
+        }
+        if (Native.IsMac && Ic.Equals(dir.Name, "vm") && (f.Name.StartsWith("swapfile", StringComparison.OrdinalIgnoreCase) || Ic.Equals(f.Name, "sleepimage")))
+        {
+            g.System.Items.Add((f, Ic.Equals(f.Name, "sleepimage") ? "Imagen de reposo de macOS" : "Memoria virtual de macOS"));
             return;
         }
         if (f.Size < MB) return;
@@ -322,7 +348,9 @@ public static class Advisor
         if (n.Kind == NodeKind.File && n.Size >= 500 * MB && IsVirtualDisk(ext, z))
             return new(Verdict.Keep, "Es el disco de un emulador o máquina virtual. Bórralo desde su programa o desinstalándolo.");
         if ((z & Zone.Programs) != 0)
-            return new(Verdict.Keep, "Es parte de un programa instalado. Desinstálalo desde Configuración → Aplicaciones.");
+            return Native.IsMac
+                ? new(Verdict.Review, "Es una app instalada. Si ya no la usas, muévela a la papelera; si trae desinstalador propio, mejor usarlo.")
+                : new(Verdict.Keep, "Es parte de un programa instalado. Desinstálalo desde Configuración → Aplicaciones.");
         if (n.Kind == NodeKind.File && (z & Zone.Downloads) != 0 && Installers.Contains(ext))
             return new(Verdict.Safe, "Instalador descargado. Si el programa ya está instalado, sobra." + since);
         if (n.Kind == NodeKind.File && ExtractedSibling(n) is { } ex)
@@ -354,12 +382,12 @@ public static class Advisor
         _ => "INFORMACIÓN",
     };
 
-    public static string Icon(Verdict v) => v switch
+    public static MaterialIconKind Icon(Verdict v) => v switch
     {
-        Verdict.Safe => "",
-        Verdict.Review => "",
-        Verdict.Keep => "",
-        _ => "",
+        Verdict.Safe => MaterialIconKind.CheckCircle,
+        Verdict.Review => MaterialIconKind.Alert,
+        Verdict.Keep => MaterialIconKind.Cancel,
+        _ => MaterialIconKind.Information,
     };
 
     public static Color ColorOf(Verdict v) => v switch

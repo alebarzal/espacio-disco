@@ -1,5 +1,5 @@
-using System.Windows;
-using System.Windows.Media;
+using Avalonia.Media;
+using Material.Icons;
 
 namespace EspacioDisco;
 
@@ -7,14 +7,13 @@ public sealed class ItemVM
 {
     public required Node Node { get; init; }
     public required string Name { get; init; }
-    public string Icon { get; init; } = "";
+    public MaterialIconKind Icon { get; init; }
     public string SizeText { get; init; } = "";
     public string PctText { get; init; } = "";
     public string Detail { get; init; } = "";
-    public Brush Color { get; init; } = Brushes.Gray;
-    public GridLength BarFill { get; init; }
-    public GridLength BarRest { get; init; }
-    public Visibility CheckVisibility { get; set; } = Visibility.Collapsed;
+    public IBrush Color { get; init; } = Brushes.Gray;
+    public double Fraction { get; init; }
+    public bool ShowCheck { get; set; }
     public bool IsChecked { get; set; }
 
     public static ItemVM From(Node n, long reference, Color color, string? detail = null)
@@ -27,10 +26,10 @@ public sealed class ItemVM
             Name = n.Name,
             Icon = n.Kind switch
             {
-                NodeKind.Directory => "",
+                NodeKind.Directory => MaterialIconKind.Folder,
                 NodeKind.File => Categories.Icons[n.Category],
-                NodeKind.Synthetic => "",
-                _ => "",
+                NodeKind.Synthetic => MaterialIconKind.Cog,
+                _ => MaterialIconKind.DotsHorizontal,
             },
             SizeText = Fmt.Size(n.Size),
             PctText = Fmt.Pct(pct),
@@ -38,12 +37,11 @@ public sealed class ItemVM
             {
                 NodeKind.Directory => $"{Fmt.Count(n.Files)} archivos" + (n.Day > 0 ? $" · cambiado {Fmt.Ago(n.Day)}" : "") + (n.Denied ? " · sin acceso a parte" : ""),
                 NodeKind.File => Categories.Names[n.Category] + (n.Day > 0 ? $" · cambiado {Fmt.Ago(n.Day)}" : ""),
-                NodeKind.Synthetic => "Paginación, instantáneas, carpetas protegidas…",
+                NodeKind.Synthetic => "Memoria virtual, instantáneas, carpetas protegidas…",
                 _ => "",
             },
             Color = Palette.Brush(color),
-            BarFill = new GridLength(Math.Max(pct, 0.0001), GridUnitType.Star),
-            BarRest = new GridLength(Math.Max(100 - pct, 0.0001), GridUnitType.Star),
+            Fraction = pct / 100,
         };
     }
 }
@@ -51,64 +49,93 @@ public sealed class ItemVM
 public sealed class DriveVM
 {
     public required DriveInfo Drive { get; init; }
+    public string Path => Drive.RootDirectory.FullName;
     public string Title { get; init; } = "";
     public string Text { get; init; } = "";
-    public GridLength UsedStar { get; init; }
-    public GridLength FreeStar { get; init; }
-    public Brush BarBrush { get; init; } = Brushes.DodgerBlue;
+    public double UsedFraction { get; init; }
+    public IBrush BarBrush { get; init; } = Brushes.DodgerBlue;
 
     public static DriveVM From(DriveInfo d)
     {
         long total = d.TotalSize, free = d.TotalFreeSpace, used = total - free;
-        double usedPct = total > 0 ? 100.0 * used / total : 0;
-        string label = string.IsNullOrWhiteSpace(d.VolumeLabel)
-            ? (d.DriveType == DriveType.Removable ? "Extraíble" : "Disco local")
-            : d.VolumeLabel;
+        double usedFraction = total > 0 ? (double)used / total : 0;
+        string title;
+        if (Native.IsMac)
+            title = d.RootDirectory.FullName == "/" ? "Disco del Mac" : System.IO.Path.GetFileName(d.RootDirectory.FullName.TrimEnd('/'));
+        else
+        {
+            string label = string.IsNullOrWhiteSpace(d.VolumeLabel)
+                ? (d.DriveType == DriveType.Removable ? "Extraíble" : "Disco local")
+                : d.VolumeLabel;
+            title = $"{label} ({d.Name.TrimEnd('\\')})";
+        }
         return new DriveVM
         {
             Drive = d,
-            Title = $"{label} ({d.Name.TrimEnd('\\')})",
+            Title = title,
             Text = $"{Fmt.Size(free)} libres de {Fmt.Size(total)}",
-            UsedStar = new GridLength(Math.Max(usedPct, 0.0001), GridUnitType.Star),
-            FreeStar = new GridLength(Math.Max(100 - usedPct, 0.0001), GridUnitType.Star),
-            BarBrush = Palette.Brush(usedPct > 90 ? System.Windows.Media.Color.FromRgb(0xE8, 0x5D, 0x55)
-                                    : usedPct > 75 ? System.Windows.Media.Color.FromRgb(0xF0, 0xA8, 0x3C)
-                                    : System.Windows.Media.Color.FromRgb(0x4F, 0x9D, 0xF7)),
+            UsedFraction = usedFraction,
+            BarBrush = Palette.Brush(usedFraction > 0.9 ? Avalonia.Media.Color.FromRgb(0xE8, 0x5D, 0x55)
+                                    : usedFraction > 0.75 ? Avalonia.Media.Color.FromRgb(0xF0, 0xA8, 0x3C)
+                                    : Avalonia.Media.Color.FromRgb(0x4F, 0x9D, 0xF7)),
         };
+    }
+
+    /// <summary>Unidades que tiene sentido analizar.</summary>
+    public static List<DriveVM> List()
+    {
+        var all = new List<DriveInfo>();
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (!d.IsReady || d.TotalSize < (1L << 30)) continue;
+                if (d.DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Network)) continue;
+                if (Native.IsMac)
+                {
+                    var p = d.RootDirectory.FullName;
+                    if (p != "/" && !p.StartsWith("/Volumes/", StringComparison.Ordinal)) continue;
+                }
+                all.Add(d);
+            }
+            catch { }
+        }
+        return all.Select(From).ToList();
     }
 }
 
 public sealed class GroupVM
 {
     private const int MaxItems = 60;
+    private static readonly HashSet<string> ExpandedTitles = new();
 
     public required SuggestionGroup Group { get; init; }
     public string Title => Group.Title;
     public string Description => Group.Description;
     public string Badge => Advisor.Label(Group.Verdict);
-    public string Icon => Advisor.Icon(Group.Verdict);
-    public Brush BadgeBrush => Palette.Brush(Advisor.ColorOf(Group.Verdict));
+    public MaterialIconKind Icon => Advisor.Icon(Group.Verdict);
+    public IBrush BadgeBrush => Palette.Brush(Advisor.ColorOf(Group.Verdict));
     public string TotalText => Fmt.Size(Group.Total);
     public string CountText => Group.Items.Count == 1 ? "1 elemento" : $"{Fmt.Count(Group.Items.Count)} elementos";
-    private static readonly HashSet<string> ExpandedTitles = new();
+    public List<ItemVM> Items { get; init; } = new();
+    public string MoreText => $"… y {Fmt.Count(Group.Items.Count - MaxItems)} más (los más pequeños)";
+    public bool HasMore => Group.Items.Count > MaxItems;
+
     public bool IsExpanded
     {
         get => ExpandedTitles.Contains(Title);
         set { if (value) ExpandedTitles.Add(Title); else ExpandedTitles.Remove(Title); }
     }
-    public List<ItemVM> Items { get; init; } = new();
-    public string MoreText => $"… y {Fmt.Count(Group.Items.Count - MaxItems)} más (los más pequeños)";
-    public Visibility MoreVisibility => Group.Items.Count > MaxItems ? Visibility.Visible : Visibility.Collapsed;
 
     public string ActionText => Group.Action switch
     {
         GroupAction.Recycle => $"Mover todo a la papelera ({Fmt.Size(Group.Total)})",
         GroupAction.Cleanmgr => "Abrir el Liberador de espacio",
-        GroupAction.Apps => "Abrir Configuración → Aplicaciones",
+        GroupAction.Apps => Native.IsMac ? "Abrir la carpeta Aplicaciones" : "Abrir Configuración → Aplicaciones",
         GroupAction.MarkReviewed => "Marcar todo como revisado",
         _ => "",
     };
-    public Visibility ActionVisibility => Group.Action == GroupAction.None ? Visibility.Collapsed : Visibility.Visible;
+    public bool HasAction => Group.Action != GroupAction.None;
 
     public static GroupVM From(SuggestionGroup g, bool withChecks)
     {
@@ -122,7 +149,7 @@ public sealed class GroupVM
                 var vm = ItemVM.From(i.node, top, color, i.detail);
                 if (withChecks)
                 {
-                    vm.CheckVisibility = Visibility.Visible;
+                    vm.ShowCheck = true;
                     vm.IsChecked = ReviewStore.Contains(i.node.FullPath);
                 }
                 return vm;
@@ -130,3 +157,5 @@ public sealed class GroupVM
         };
     }
 }
+
+public sealed record CrumbVM(string Name, Node Node, bool ShowSeparator);

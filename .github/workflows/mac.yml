@@ -1,0 +1,54 @@
+name: App de Mac
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Versión a la que subir el .app (p. ej. v2.0.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        include:
+          - rid: osx-x64
+            name: Intel
+          - rid: osx-arm64
+            name: AppleSilicon
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Compilar
+        run: dotnet publish EspacioDisco.csproj -c Release -r ${{ matrix.rid }} --self-contained -p:DebugType=none -o out
+
+      - name: Montar el .app
+        run: |
+          APP="Espacio en disco.app"
+          VERSION="${TAG#v}"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp -R out/. "$APP/Contents/MacOS/"
+          cp app.icns "$APP/Contents/Resources/"
+          sed "s/__VERSION__/$VERSION/g" mac/Info.plist > "$APP/Contents/Info.plist"
+          chmod +x "$APP/Contents/MacOS/EspacioDisco"
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --keepParent "$APP" "EspacioDisco-Mac-${{ matrix.name }}.zip"
+
+      - name: Subir a la versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "EspacioDisco-Mac-${{ matrix.name }}.zip" --clobber

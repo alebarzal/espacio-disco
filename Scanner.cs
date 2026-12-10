@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Enumeration;
-using System.Windows.Media;
+using Avalonia.Media;
+using Material.Icons;
 
 namespace EspacioDisco;
 
@@ -166,6 +167,7 @@ public sealed class Scanner
                 var full = Path.Join(path, e.Name);
                 if (e.IsDir)
                 {
+                    if (SkipDirs.Contains(full)) continue;
                     // Uniones y enlaces simbólicos: no se siguen para no contar dos veces lo mismo.
                     if ((e.Attr & FileAttributes.ReparsePoint) != 0 && IsLink(full)) continue;
                     var d = new Node { Name = e.Name, Parent = node, Kind = NodeKind.Directory, Day = e.Day };
@@ -225,6 +227,11 @@ public sealed class Scanner
         return (int)(t / TimeSpan.TicksPerDay);
     }
 
+    /// <summary>En macOS «/» contiene otros volúmenes montados: el volumen de datos (firmlinks) se vería dos veces.</summary>
+    private static readonly HashSet<string> SkipDirs = OperatingSystem.IsMacOS()
+        ? new(StringComparer.Ordinal) { "/System/Volumes", "/Volumes", "/dev", "/net", "/home", "/cores" }
+        : new();
+
     private static bool IsLink(string dir)
     {
         try { return new DirectoryInfo(dir).LinkTarget != null; }
@@ -242,9 +249,10 @@ public static class Categories
         "Vídeo", "Imágenes", "Audio", "Documentos", "Comprimidos e ISO", "Programas y sistema", "Código y desarrollo", "Otros",
     };
 
-    public static readonly string[] Icons =
+    public static readonly MaterialIconKind[] Icons =
     {
-        "", "", "", "", "", "", "", "",
+        MaterialIconKind.FileVideo, MaterialIconKind.FileImage, MaterialIconKind.FileMusic, MaterialIconKind.FileDocument,
+        MaterialIconKind.ZipBox, MaterialIconKind.Application, MaterialIconKind.CodeBraces, MaterialIconKind.File,
     };
 
     public static readonly Color[] Colors =
@@ -264,8 +272,8 @@ public static class Categories
         Add(1, "jpg jpeg png gif bmp tif tiff webp heic heif raw cr2 cr3 nef arw dng psd svg ico avif xcf");
         Add(2, "mp3 wav flac aac ogg m4a wma opus aiff mid midi");
         Add(3, "pdf doc docx xls xlsx ppt pptx odt ods odp txt rtf csv epub md one pst ost msg");
-        Add(4, "zip rar 7z tar gz tgz bz2 xz zst iso img vhd vhdx vmdk cab wim esd");
-        Add(5, "exe dll sys msi msp msix appx appxbundle drv ocx mui cat manifest pak vpk bin dat db sqlite edb etl evtx log blf regtrans-ms");
+        Add(4, "zip rar 7z tar gz tgz bz2 xz zst iso img vhd vhdx vmdk cab wim esd dmg sparsebundle");
+        Add(5, "exe dll sys msi msp msix appx appxbundle pkg dylib drv ocx mui cat manifest pak vpk bin dat db sqlite edb etl evtx log blf regtrans-ms");
         Add(6, "cs js ts tsx jsx py java kt kts c cpp h hpp go rs rb php html css scss json xml yml yaml gradle jar aar apk aab class o obj pdb lib a so dex map lock nupkg whl pyc");
         return d;
     }
