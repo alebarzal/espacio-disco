@@ -62,11 +62,27 @@ public partial class MainWindow : Window
         while (_root == null) await Task.Delay(200);
         if (mode == "bloques") View_Click(TglBlocks, new RoutedEventArgs());
         if (mode == "tipos") { Tabs.SelectedItem = TypesTab; await Task.Delay(1500); ShowType(0); }
-        if (mode == "consejos")
+        if (mode is "consejos" or "revisado")
         {
             Tabs.SelectedItem = AdviceTab;
             await Task.Delay(4000);
-            if (AdviceGroups.ItemsSource is List<GroupVM> gs && gs.Count > 0)
+            if (mode == "revisado")
+            {
+                // Solo en memoria (no se guarda): marca 3 elementos naranjas y abre los dos primeros grupos
+                var review = _adviceView.Where(g => g.Verdict == Verdict.Review).SelectMany(g => g.Items).Take(3).ToList();
+                foreach (var it in review) ReviewStore.Set(it.node.FullPath, true);
+                RenderAdvice(resetScroll: true);
+                if (AdviceGroups.ItemsSource is List<GroupVM> vms)
+                {
+                    vms[0].IsExpanded = true;
+                    var firstReview = vms.FirstOrDefault(v => v.Group.Verdict == Verdict.Review);
+                    if (firstReview != null) firstReview.IsExpanded = true;
+                    RenderAdvice(resetScroll: true);
+                }
+                await Task.Delay(800);
+                if (review.Count > 0) Select(review[0].node);
+            }
+            else if (AdviceGroups.ItemsSource is List<GroupVM> gs && gs.Count > 0)
                 Select(gs.SelectMany(g => g.Items).OrderByDescending(i => i.Node.Size).First(i => Advisor.Assess(i.Node).Verdict == Verdict.Review).Node);
         }
         if (mode == "limpieza") { Tabs.SelectedItem = CleanTab; await Task.Delay(6000); }
@@ -420,16 +436,79 @@ public partial class MainWindow : Window
 
     // ───────────────────────── Consejos ─────────────────────────
 
+    private List<SuggestionGroup> _advice = new();
+    private List<SuggestionGroup> _adviceView = new();
+
     private void ShowAdvice(List<SuggestionGroup> groups)
     {
-        long safe = groups.Where(g => g.Verdict == Verdict.Safe).Sum(g => g.Total);
-        long review = groups.Where(g => g.Verdict == Verdict.Review).Sum(g => g.Total);
-        AdviceSummary.Text = groups.Count == 0
+        _advice = groups;
+        RenderAdvice(resetScroll: true);
+    }
+
+    /// <summary>Monta la vista: lo marcado como revisado sale de «Revisa antes» y pasa al grupo verde «Revisado por ti».</summary>
+    private void RenderAdvice(bool resetScroll)
+    {
+        double offset = AdviceScroll.VerticalOffset;
+        var reviewed = new SuggestionGroup
+        {
+            Title = "Revisado por ti", Verdict = Verdict.Safe, Action = GroupAction.Recycle,
+            Description = "Lo que has marcado como revisado en «Revisa antes». Desmarca la casilla para devolverlo.",
+        };
+        var view = new List<(SuggestionGroup g, bool checks)>();
+        var seen = new HashSet<Node>();
+        foreach (var g in _advice)
+        {
+            if (g.Verdict != Verdict.Review) { view.Add((g, false)); continue; }
+            var pending = new SuggestionGroup { Title = g.Title, Description = g.Description, Verdict = Verdict.Review, Action = GroupAction.MarkReviewed };
+            foreach (var it in g.Items)
+            {
+                if (ReviewStore.Contains(it.node.FullPath)) { if (seen.Add(it.node)) reviewed.Items.Add(it); }
+                else pending.Items.Add(it);
+            }
+            if (pending.Items.Count > 0) view.Add((pending, true));
+        }
+        if (reviewed.Items.Count > 0)
+        {
+            reviewed.Items.Sort((a, b) => b.node.Size.CompareTo(a.node.Size));
+            view.Insert(0, (reviewed, true));
+        }
+        view = view.OrderBy(v => v.g.Verdict).ToList();   // estable: verde, naranja, rojo
+        _adviceView = view.Select(v => v.g).ToList();
+
+        var safeNodes = Deletable(SafeGroups());
+        var reviewNodes = Deletable(_adviceView.Where(g => g.Verdict == Verdict.Review));
+        long safe = safeNodes.Sum(n => n.Size), review = reviewNodes.Sum(n => n.Size);
+
+        AdviceSummary.Text = _adviceView.Count == 0
             ? "No hay nada destacable que borrar aquí."
             : $"Puedes liberar unos {Fmt.Size(safe)} sin riesgo (en verde) y revisar otros {Fmt.Size(review)} (en naranja). " +
-              "Lo rojo ocupa mucho pero no se borra a mano: el consejo dice cómo quitarlo bien. Clic derecho en cualquier elemento para borrarlo.";
-        AdviceGroups.ItemsSource = groups.Select(g => GroupVM.From(g, false)).ToList();
-        AdviceScroll.ScrollToTop();
+              "Marca la casilla de lo naranja que ya hayas revisado y pasará a verde. Lo rojo no se borra a mano: el consejo dice cómo quitarlo bien.";
+        AdviceButtons.Visibility = _adviceView.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        BtnDeleteSafeText.Text = $"Borrar lo que se puede borrar ({Fmt.Size(safe)})";
+        BtnDeleteSafe.IsEnabled = safeNodes.Count > 0;
+        BtnDeleteReviewText.Text = $"Borrar también lo de revisar ({Fmt.Size(review)})";
+        BtnDeleteReview.IsEnabled = reviewNodes.Count > 0;
+
+        AdviceGroups.ItemsSource = view.Select(v => GroupVM.From(v.g, v.checks)).ToList();
+        if (resetScroll) AdviceScroll.ScrollToTop();
+        else Dispatcher.BeginInvoke(() => AdviceScroll.ScrollToVerticalOffset(offset), DispatcherPriority.Loaded);
+    }
+
+    private IEnumerable<SuggestionGroup> SafeGroups() =>
+        _adviceView.Where(g => g.Verdict == Verdict.Safe && g.Action == GroupAction.Recycle);
+
+    /// <summary>Elementos que se pueden mandar a la papelera, sin repetir los que ya van dentro de otro de la lista.</summary>
+    private static List<Node> Deletable(IEnumerable<SuggestionGroup> groups)
+    {
+        var all = groups.SelectMany(g => g.Items.Select(i => i.node))
+            .Where(n => n.IsReal && n.Parent != null)
+            .Distinct().ToList();
+        var set = new HashSet<Node>(all);
+        return all.Where(n =>
+        {
+            for (var a = n.Parent; a != null; a = a.Parent) if (set.Contains(a)) return false;
+            return Guard.Check(n.FullPath, out _) != Guard.Level.Block;
+        }).ToList();
     }
 
     private void Nested_MouseWheel(object sender, MouseWheelEventArgs e)
@@ -437,6 +516,19 @@ public partial class MainWindow : Window
         // Las listas dentro de cada grupo no tienen scroll propio: la rueda mueve la pestaña entera.
         e.Handled = true;
         AdviceScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent, Source = sender });
+    }
+
+    private void Review_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox cb || cb.DataContext is not ItemVM vm) return;
+        ReviewStore.Set(vm.Node.FullPath, cb.IsChecked == true);
+        ReviewStore.Save();
+        var node = vm.Node;
+        Dispatcher.BeginInvoke(() =>
+        {
+            RenderAdvice(resetScroll: false);
+            Select(node);
+        });
     }
 
     private void GroupAction_Click(object sender, RoutedEventArgs e)
@@ -447,19 +539,39 @@ public partial class MainWindow : Window
         {
             case GroupAction.Cleanmgr: Native.Open("cleanmgr.exe"); return;
             case GroupAction.Apps: Native.Open("ms-settings:appsfeatures"); return;
-            case GroupAction.Recycle: break;
-            default: return;
+            case GroupAction.MarkReviewed:
+                foreach (var it in g.Items) ReviewStore.Set(it.node.FullPath, true);
+                ReviewStore.Save();
+                RenderAdvice(resetScroll: false);
+                Toast($"{g.Items.Count} elementos de «{g.Title}» pasados a «Revisado por ti».");
+                return;
+            case GroupAction.Recycle:
+                RecycleNodes(Deletable(new[] { g }), $"de «{g.Title}»", null);
+                return;
         }
+    }
 
-        var nodes = g.Items.Select(i => i.node)
-            .Where(n => n.IsReal && n.Parent != null && Guard.Check(n.FullPath, out _) != Guard.Level.Block)
-            .ToList();
+    private void DeleteSafe_Click(object sender, RoutedEventArgs e) =>
+        RecycleNodes(Deletable(SafeGroups()), "que se pueden borrar", null);
+
+    private void DeleteReview_Click(object sender, RoutedEventArgs e)
+    {
+        var nodes = Deletable(SafeGroups().Concat(_adviceView.Where(g => g.Verdict == Verdict.Review)));
+        int unreviewed = Deletable(_adviceView.Where(g => g.Verdict == Verdict.Review)).Count;
+        RecycleNodes(nodes, "verdes y naranjas",
+            $"⚠ Incluye {unreviewed} elementos de «Revisa antes» que no has marcado como revisados: pueden ser fotos, vídeos o documentos que quieras conservar.");
+    }
+
+    private void RecycleNodes(List<Node> nodes, string what, string? warning)
+    {
         if (nodes.Count == 0) return;
         long total = nodes.Sum(n => n.Size);
-        var preview = string.Join("\n", nodes.Take(8).Select(n => $"  • {n.Name}  ({Fmt.Size(n.Size)})"));
+        var preview = string.Join("\n", nodes.OrderByDescending(n => n.Size).Take(8).Select(n => $"  • {n.Name}  ({Fmt.Size(n.Size)})"));
         if (nodes.Count > 8) preview += $"\n  … y {nodes.Count - 8} más";
-        if (MessageBox.Show(this, $"¿Mover a la papelera {nodes.Count} elementos de «{g.Title}» ({Fmt.Size(total)})?\n\n{preview}\n\nPodrás recuperarlos desde la papelera.",
-                "Mover a la papelera", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        string msg = $"¿Mover a la papelera {nodes.Count} elementos {what} ({Fmt.Size(total)})?\n\n{preview}\n\nPodrás recuperarlos desde la papelera hasta que la vacíes.";
+        if (warning != null) msg += "\n\n" + warning;
+        if (MessageBox.Show(this, msg, "Mover a la papelera", MessageBoxButton.YesNo,
+                warning != null ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
 
         var paths = nodes.Select(n => n.FullPath).ToList();
@@ -474,10 +586,12 @@ public partial class MainWindow : Window
             if (!gone || n.Parent == null) continue;
             if (_focus != null && n.IsAncestorOf(_focus)) focusGone = true;
             freed += n.Size; done++;
+            ReviewStore.Set(paths[i], false);
             n.Detach();
         }
+        ReviewStore.Save();
         AfterTreeChanged(focusGone ? _root : _focus);
-        Toast($"Enviados a la papelera {done} elementos ({Fmt.Size(freed)}). Vacía la papelera para liberar el espacio.");
+        Toast($"Enviados a la papelera {done} de {nodes.Count} elementos ({Fmt.Size(freed)}). Vacía la papelera para liberar el espacio.");
     }
 
     private void TypeLegend_Click(object sender, RoutedEventArgs e)

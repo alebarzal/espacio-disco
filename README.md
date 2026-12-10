@@ -4,7 +4,7 @@ App de escritorio para Windows que analiza un disco o una carpeta y muestra de f
 
 ## Funciones
 
-- **Consejos**: clasifica lo que ocupa espacio en verde (se puede borrar: carpetas de compilación, instaladores ya usados, RAR/ZIP ya extraídos…), naranja (revisa antes: archivos grandes sin tocar desde hace meses, comprimidos e ISO antiguos, descargas viejas, posibles duplicados, carpetas olvidadas) y rojo (no lo borres a mano: juegos, programas, emuladores, archivos de Windows, con cómo quitarlos bien). Al seleccionar cualquier cosa aparece su recomendación.
+- **Consejos**: clasifica lo que ocupa espacio en verde (se puede borrar: carpetas de compilación, instaladores ya usados, RAR/ZIP ya extraídos…), naranja (revisa antes: archivos grandes sin tocar desde hace meses, comprimidos e ISO antiguos, descargas viejas, posibles duplicados, carpetas olvidadas) y rojo (no lo borres a mano: juegos, programas, emuladores, archivos de Windows, con cómo quitarlos bien). Al seleccionar cualquier cosa aparece su recomendación. Botones para borrar de una vez todo lo verde (o también lo naranja), y casilla de «revisado» en lo naranja para pasarlo a verde; las marcas se guardan entre sesiones.
 - **Anillos (sunburst)**: el centro es la carpeta actual y cada anillo es un nivel más hacia dentro. Clic para entrar, clic en el centro para subir.
 - **Bloques (treemap)**: rectángulos proporcionales al tamaño, con dos niveles.
 - **Más grandes**: los 300 archivos que más ocupan.

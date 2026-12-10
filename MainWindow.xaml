@@ -25,7 +25,11 @@
         </Style>
 
         <DataTemplate x:Key="ItemTpl" DataType="{x:Type local:ItemVM}">
-            <Grid Margin="0,5" Background="Transparent">
+            <DockPanel Margin="0,5" Background="Transparent">
+            <CheckBox DockPanel.Dock="Left" Visibility="{Binding CheckVisibility}" IsChecked="{Binding IsChecked, Mode=OneTime}"
+                      Click="Review_Click" MinWidth="0" Width="30" Padding="0" Margin="0,2,2,0" VerticalAlignment="Top"
+                      ToolTip="Revisado: pásalo a «Se puede borrar»"/>
+            <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="30"/>
                     <ColumnDefinition Width="*"/>
@@ -51,6 +55,7 @@
                     <TextBlock Text="{Binding PctText}" Foreground="{StaticResource Dim}" HorizontalAlignment="Right" FontSize="11" Margin="0,3,0,0"/>
                 </StackPanel>
             </Grid>
+            </DockPanel>
         </DataTemplate>
 
         <Style x:Key="ItemList" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
@@ -226,15 +231,32 @@
                         </TabItem>
                         <TabItem Header="Consejos" x:Name="AdviceTab">
                             <DockPanel Margin="0,6,0,0">
-                                <TextBlock x:Name="AdviceSummary" DockPanel.Dock="Top" TextWrapping="Wrap" FontSize="12.5" Margin="4,0,4,10"
+                                <TextBlock x:Name="AdviceSummary" DockPanel.Dock="Top" TextWrapping="Wrap" FontSize="12.5" Margin="4,0,4,8"
                                            Text="Analiza una unidad o carpeta para ver qué puedes borrar."/>
+                                <WrapPanel x:Name="AdviceButtons" DockPanel.Dock="Top" Margin="2,0,0,10" Visibility="Collapsed">
+                                    <Button x:Name="BtnDeleteSafe" Click="DeleteSafe_Click" Padding="12,6" Margin="0,0,8,6"
+                                            Style="{DynamicResource AccentButtonStyle}"
+                                            ToolTip="Mueve a la papelera todo lo de los grupos verdes, incluido lo que has marcado como revisado">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE74D;" Style="{StaticResource IconText}" Margin="0,0,8,0"/>
+                                            <TextBlock x:Name="BtnDeleteSafeText" Text="Borrar lo que se puede borrar"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="BtnDeleteReview" Click="DeleteReview_Click" Padding="12,6" Margin="0,0,8,6"
+                                            ToolTip="Mueve a la papelera todo lo de «Revisa antes», aunque no lo hayas marcado como revisado">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE7BA;" Style="{StaticResource IconText}" Foreground="#F0A83C" Margin="0,0,8,0"/>
+                                            <TextBlock x:Name="BtnDeleteReviewText" Text="Borrar también lo de revisar"/>
+                                        </StackPanel>
+                                    </Button>
+                                </WrapPanel>
                                 <ScrollViewer x:Name="AdviceScroll" VerticalScrollBarVisibility="Auto">
                                     <ItemsControl x:Name="AdviceGroups" Margin="0,0,8,0">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="{x:Type local:GroupVM}">
                                                 <Border Background="#252830" CornerRadius="8" Padding="10,8" Margin="0,0,0,8"
                                                         BorderBrush="{Binding BadgeBrush}" BorderThickness="3,0,0,0">
-                                                    <Expander IsExpanded="{Binding IsExpanded, Mode=OneTime}">
+                                                    <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
                                                         <Expander.Header>
                                                             <Grid>
                                                                 <Grid.ColumnDefinitions>

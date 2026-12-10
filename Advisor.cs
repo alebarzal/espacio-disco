@@ -3,7 +3,7 @@ using System.Windows.Media;
 namespace EspacioDisco;
 
 public enum Verdict { Safe, Review, Keep, Info }
-public enum GroupAction { None, Recycle, Cleanmgr, Apps }
+public enum GroupAction { None, Recycle, Cleanmgr, Apps, MarkReviewed }
 
 public sealed record Advice(Verdict Verdict, string Text);
 
@@ -30,6 +30,8 @@ public static class Advisor
     private static readonly HashSet<string> DiskImages = new(Ic) { ".iso", ".img", ".bin", ".cue", ".nrg", ".dmg", ".wbfs", ".nsp", ".xci", ".cso", ".chd" };
     private static readonly HashSet<string> VirtualDisks = new(Ic) { ".vhd", ".vhdx", ".avhdx", ".vmdk", ".vdi", ".qcow2" };
     private static readonly HashSet<string> Installers = new(Ic) { ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle" };
+    // Carpetas de datos de herramientas en el perfil del usuario: se tratan como datos de programas.
+    private static readonly HashSet<string> ToolDataDirs = new(Ic) { ".android", ".nuget", ".m2", ".cargo", ".rustup", ".vscode", ".docker", ".minikube", ".ollama", ".cache" };
     private static readonly HashSet<string> AlwaysRegenerable = new(Ic) { "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".next", ".nuxt", ".parcel-cache", ".turbo", ".angular" };
 
     // ───────────── Zonas ─────────────
@@ -45,7 +47,7 @@ public static class Advisor
             if (Ic.Equals(name, "ProgramData")) return z | Zone.AppData;
             if (Ic.Equals(name, "Windows.old") || Ic.Equals(name, "$Windows.~BT") || Ic.Equals(name, "$Windows.~WS")) return z | Zone.OldWindows;
         }
-        if (Ic.Equals(name, "AppData")) return z | Zone.AppData;
+        if (Ic.Equals(name, "AppData") || ToolDataDirs.Contains(name)) return z | Zone.AppData;
         if (Ic.Equals(name, "Downloads") || Ic.Equals(name, "Descargas")) return z | Zone.Downloads;
         if (Ic.Equals(name, "steamapps") || Ic.Equals(name, "Epic Games") || Ic.Equals(name, "XboxGames")) return z | Zone.Games;
         return z;
@@ -305,6 +307,7 @@ public static class Advisor
 
         string path = n.FullPath;
         if (Guard.Check(path, out var reason) == Guard.Level.Block) return new(Verdict.Keep, reason);
+        if (ReviewStore.Contains(path)) return new(Verdict.Safe, "Lo marcaste como revisado en Consejos: entra en «Borrar lo que se puede borrar».");
 
         var z = ZoneOfPath(path, out _);
         string ext = n.Kind == NodeKind.File ? Path.GetExtension(n.Name) : "";

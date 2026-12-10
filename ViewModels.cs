@@ -14,6 +14,8 @@ public sealed class ItemVM
     public Brush Color { get; init; } = Brushes.Gray;
     public GridLength BarFill { get; init; }
     public GridLength BarRest { get; init; }
+    public Visibility CheckVisibility { get; set; } = Visibility.Collapsed;
+    public bool IsChecked { get; set; }
 
     public static ItemVM From(Node n, long reference, Color color, string? detail = null)
     {
@@ -88,7 +90,12 @@ public sealed class GroupVM
     public Brush BadgeBrush => Palette.Brush(Advisor.ColorOf(Group.Verdict));
     public string TotalText => Fmt.Size(Group.Total);
     public string CountText => Group.Items.Count == 1 ? "1 elemento" : $"{Fmt.Count(Group.Items.Count)} elementos";
-    public bool IsExpanded { get; init; }
+    private static readonly HashSet<string> ExpandedTitles = new();
+    public bool IsExpanded
+    {
+        get => ExpandedTitles.Contains(Title);
+        set { if (value) ExpandedTitles.Add(Title); else ExpandedTitles.Remove(Title); }
+    }
     public List<ItemVM> Items { get; init; } = new();
     public string MoreText => $"… y {Fmt.Count(Group.Items.Count - MaxItems)} más (los más pequeños)";
     public Visibility MoreVisibility => Group.Items.Count > MaxItems ? Visibility.Visible : Visibility.Collapsed;
@@ -98,19 +105,28 @@ public sealed class GroupVM
         GroupAction.Recycle => $"Mover todo a la papelera ({Fmt.Size(Group.Total)})",
         GroupAction.Cleanmgr => "Abrir el Liberador de espacio",
         GroupAction.Apps => "Abrir Configuración → Aplicaciones",
+        GroupAction.MarkReviewed => "Marcar todo como revisado",
         _ => "",
     };
     public Visibility ActionVisibility => Group.Action == GroupAction.None ? Visibility.Collapsed : Visibility.Visible;
 
-    public static GroupVM From(SuggestionGroup g, bool expanded)
+    public static GroupVM From(SuggestionGroup g, bool withChecks)
     {
         var color = Advisor.ColorOf(g.Verdict);
         long top = g.Items.Count > 0 ? Math.Max(1, g.Items[0].node.Size) : 1;
         return new GroupVM
         {
             Group = g,
-            IsExpanded = expanded,
-            Items = g.Items.Take(MaxItems).Select(i => ItemVM.From(i.node, top, color, i.detail)).ToList(),
+            Items = g.Items.Take(MaxItems).Select(i =>
+            {
+                var vm = ItemVM.From(i.node, top, color, i.detail);
+                if (withChecks)
+                {
+                    vm.CheckVisibility = Visibility.Visible;
+                    vm.IsChecked = ReviewStore.Contains(i.node.FullPath);
+                }
+                return vm;
+            }).ToList(),
         };
     }
 }
