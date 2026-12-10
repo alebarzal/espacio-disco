@@ -49,6 +49,20 @@ public static class Native
         return r == 0 && !op.fAnyOperationsAborted;
     }
 
+    /// <summary>Varias rutas en una sola operación (un único diálogo de progreso).</summary>
+    public static bool DeleteMany(IntPtr hwnd, IEnumerable<string> paths, bool toRecycleBin)
+    {
+        var op = new SHFILEOPSTRUCT
+        {
+            hwnd = hwnd,
+            wFunc = FO_DELETE,
+            pFrom = string.Join("\0", paths) + "\0",
+            fFlags = (ushort)(FOF_NOCONFIRMATION | (toRecycleBin ? FOF_ALLOWUNDO | FOF_WANTNUKEWARNING : 0)),
+        };
+        int r = SHFileOperation(ref op);
+        return r == 0 && !op.fAnyOperationsAborted;
+    }
+
     public static (long size, long items) RecycleBinInfo()
     {
         var info = new SHQUERYRBINFO { cbSize = Marshal.SizeOf<SHQUERYRBINFO>() };

@@ -61,9 +61,16 @@ public partial class MainWindow : Window
         StartScan(path, null);
         while (_root == null) await Task.Delay(200);
         if (mode == "bloques") View_Click(TglBlocks, new RoutedEventArgs());
-        if (mode == "tipos") { Tabs.SelectedIndex = 2; await Task.Delay(1500); ShowType(0); }
-        if (mode == "limpieza") { Tabs.SelectedIndex = 3; await Task.Delay(6000); }
-        if (mode == "grandes") Tabs.SelectedIndex = 1;
+        if (mode == "tipos") { Tabs.SelectedItem = TypesTab; await Task.Delay(1500); ShowType(0); }
+        if (mode == "consejos")
+        {
+            Tabs.SelectedItem = AdviceTab;
+            await Task.Delay(4000);
+            if (AdviceGroups.ItemsSource is List<GroupVM> gs && gs.Count > 0)
+                Select(gs.SelectMany(g => g.Items).OrderByDescending(i => i.Node.Size).First(i => Advisor.Assess(i.Node).Verdict == Verdict.Review).Node);
+        }
+        if (mode == "limpieza") { Tabs.SelectedItem = CleanTab; await Task.Delay(6000); }
+        if (mode == "grandes") Tabs.SelectedItem = BigTab;
         await Task.Delay(1500);
         var dpi = VisualTreeHelper.GetDpi(this);
         var content = (FrameworkElement)Content;
@@ -226,7 +233,6 @@ public partial class MainWindow : Window
         _suppressSelection = true;
         ItemsList.ItemsSource = items;
         _suppressSelection = false;
-        if (Tabs.SelectedIndex != 0 && Tabs.SelectedIndex != 3) { }
         UpdateSummary();
     }
 
@@ -273,6 +279,7 @@ public partial class MainWindow : Window
             SelSize.Text = "";
             SelPath.Text = "Haz clic en un trozo de la gráfica o en un elemento de la lista.";
             SelActions.IsEnabled = false;
+            AdviceBox.Visibility = Visibility.Collapsed;
             return;
         }
         SelName.Text = n.Name;
@@ -281,6 +288,14 @@ public partial class MainWindow : Window
             ? "Espacio que Windows marca como usado pero no se puede leer: memoria virtual, puntos de restauración, carpetas protegidas…"
             : "";
         SelActions.IsEnabled = n.IsReal;
+        var adv = Advisor.Assess(n);
+        var col = Advisor.ColorOf(adv.Verdict);
+        AdviceBox.Visibility = Visibility.Visible;
+        AdviceBox.Background = Palette.Brush(Color.FromArgb(0x26, col.R, col.G, col.B));
+        AdviceIcon.Text = Advisor.Icon(adv.Verdict);
+        AdviceIcon.Foreground = AdviceLabel.Foreground = Palette.Brush(col);
+        AdviceLabel.Text = Advisor.Label(adv.Verdict);
+        AdviceText.Text = adv.Text;
 
         _suppressSelection = true;
         foreach (var lb in new[] { ItemsList, BigList, TypeFiles })
@@ -379,11 +394,13 @@ public partial class MainWindow : Window
             var big = root.TopFiles(300);
             var cat = new long[Categories.Count];
             foreach (var f in root.AllFiles()) cat[f.Category] += f.Size;
-            return (big, cat);
+            var advice = Advisor.Analyze(root);
+            return (big, cat, advice);
         }).ContinueWith(t =>
         {
             if (_root != root || t.IsFaulted) return;
-            var (big, cat) = t.Result;
+            var (big, cat, advice) = t.Result;
+            ShowAdvice(advice);
             long top = big.Count > 0 ? big[0].Size : 1;
             BigList.ItemsSource = big.Select(f => ItemVM.From(f, top, Categories.Colors[f.Category], f.Parent?.FullPath)).ToList();
 
@@ -399,6 +416,68 @@ public partial class MainWindow : Window
             TypeLegend.ItemsSource = typeRoot.Children.Select(c => ItemVM.From(c, typeRoot.Size, Categories.Colors[c.Category])).ToList();
             if (_typeCategory is byte tc) ShowType(tc);
         }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    // ───────────────────────── Consejos ─────────────────────────
+
+    private void ShowAdvice(List<SuggestionGroup> groups)
+    {
+        long safe = groups.Where(g => g.Verdict == Verdict.Safe).Sum(g => g.Total);
+        long review = groups.Where(g => g.Verdict == Verdict.Review).Sum(g => g.Total);
+        AdviceSummary.Text = groups.Count == 0
+            ? "No hay nada destacable que borrar aquí."
+            : $"Puedes liberar unos {Fmt.Size(safe)} sin riesgo (en verde) y revisar otros {Fmt.Size(review)} (en naranja). " +
+              "Lo rojo ocupa mucho pero no se borra a mano: el consejo dice cómo quitarlo bien. Clic derecho en cualquier elemento para borrarlo.";
+        AdviceGroups.ItemsSource = groups.Select(g => GroupVM.From(g, false)).ToList();
+        AdviceScroll.ScrollToTop();
+    }
+
+    private void Nested_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        // Las listas dentro de cada grupo no tienen scroll propio: la rueda mueve la pestaña entera.
+        e.Handled = true;
+        AdviceScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent, Source = sender });
+    }
+
+    private void GroupAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).Tag is not GroupVM vm) return;
+        var g = vm.Group;
+        switch (g.Action)
+        {
+            case GroupAction.Cleanmgr: Native.Open("cleanmgr.exe"); return;
+            case GroupAction.Apps: Native.Open("ms-settings:appsfeatures"); return;
+            case GroupAction.Recycle: break;
+            default: return;
+        }
+
+        var nodes = g.Items.Select(i => i.node)
+            .Where(n => n.IsReal && n.Parent != null && Guard.Check(n.FullPath, out _) != Guard.Level.Block)
+            .ToList();
+        if (nodes.Count == 0) return;
+        long total = nodes.Sum(n => n.Size);
+        var preview = string.Join("\n", nodes.Take(8).Select(n => $"  • {n.Name}  ({Fmt.Size(n.Size)})"));
+        if (nodes.Count > 8) preview += $"\n  … y {nodes.Count - 8} más";
+        if (MessageBox.Show(this, $"¿Mover a la papelera {nodes.Count} elementos de «{g.Title}» ({Fmt.Size(total)})?\n\n{preview}\n\nPodrás recuperarlos desde la papelera.",
+                "Mover a la papelera", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+
+        var paths = nodes.Select(n => n.FullPath).ToList();
+        Native.DeleteMany(Hwnd, paths, true);
+
+        long freed = 0; int done = 0;
+        bool focusGone = false;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var n = nodes[i];
+            bool gone = n.IsDir ? !Directory.Exists(paths[i]) : !File.Exists(paths[i]);
+            if (!gone || n.Parent == null) continue;
+            if (_focus != null && n.IsAncestorOf(_focus)) focusGone = true;
+            freed += n.Size; done++;
+            n.Detach();
+        }
+        AfterTreeChanged(focusGone ? _root : _focus);
+        Toast($"Enviados a la papelera {done} elementos ({Fmt.Size(freed)}). Vacía la papelera para liberar el espacio.");
     }
 
     private void TypeLegend_Click(object sender, RoutedEventArgs e)
@@ -419,6 +498,7 @@ public partial class MainWindow : Window
     private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.Source != Tabs) return;
+        if (Tabs.SelectedItem == AdviceTab) Dispatcher.BeginInvoke(() => AdviceScroll.ScrollToTop(), DispatcherPriority.Loaded);
         if (Tabs.SelectedItem == CleanTab && !_cleanMeasured)
         {
             _cleanMeasured = true;

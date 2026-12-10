@@ -17,6 +17,8 @@ public sealed class Node
     public NodeKind Kind;
     public byte Category;
     public bool Denied;
+    /// <summary>Día (ticks/TicksPerDay, UTC) del último cambio: el más reciente entre modificación y creación. En carpetas, el de su contenido más reciente.</summary>
+    public int Day;
     /// <summary>Solo en la raíz: ruta absoluta analizada.</summary>
     public string? RootPath;
 
@@ -59,7 +61,7 @@ public sealed class Node
         long dSize = fresh.Size - Size, dFiles = fresh.Files - Files;
         Children = fresh.Children;
         if (Children != null) foreach (var c in Children) c.Parent = this;
-        Size = fresh.Size; Files = fresh.Files; Denied = fresh.Denied;
+        Size = fresh.Size; Files = fresh.Files; Denied = fresh.Denied; Day = Math.Max(Day, fresh.Day);
         for (var a = Parent; a != null; a = a.Parent) { a.Size += dSize; a.Files += dFiles; }
         for (var a = Parent; a != null; a = a.Parent) a.Children?.Sort(BySizeDesc);
     }
@@ -130,7 +132,7 @@ public sealed class Scanner
 
     private const FileAttributes RecallOnDataAccess = (FileAttributes)0x400000;
 
-    private readonly record struct Entry(string Name, bool IsDir, long Length, FileAttributes Attr);
+    private readonly record struct Entry(string Name, bool IsDir, long Length, FileAttributes Attr, int Day);
 
     public Scanner(CancellationToken ct) => _ct = ct;
 
@@ -158,7 +160,7 @@ public sealed class Scanner
         try
         {
             var en = new FileSystemEnumerable<Entry>(path,
-                (ref FileSystemEntry e) => new Entry(e.FileName.ToString(), e.IsDirectory, e.Length, e.Attributes), Opts);
+                (ref FileSystemEntry e) => new Entry(e.FileName.ToString(), e.IsDirectory, e.Length, e.Attributes, DayOf(e.LastWriteTimeUtc, e.CreationTimeUtc)), Opts);
             foreach (var e in en)
             {
                 var full = Path.Join(path, e.Name);
@@ -166,7 +168,7 @@ public sealed class Scanner
                 {
                     // Uniones y enlaces simbólicos: no se siguen para no contar dos veces lo mismo.
                     if ((e.Attr & FileAttributes.ReparsePoint) != 0 && IsLink(full)) continue;
-                    var d = new Node { Name = e.Name, Parent = node, Kind = NodeKind.Directory };
+                    var d = new Node { Name = e.Name, Parent = node, Kind = NodeKind.Directory, Day = e.Day };
                     children.Add(d);
                     (subdirs ??= new()).Add((d, full));
                 }
@@ -177,11 +179,12 @@ public sealed class Scanner
                     if ((e.Attr & (FileAttributes.Offline | RecallOnDataAccess)) != 0) len = 0;
                     children.Add(new Node
                     {
-                        Name = e.Name, Parent = node, Kind = NodeKind.File, Size = len, Files = 1,
+                        Name = e.Name, Parent = node, Kind = NodeKind.File, Size = len, Files = 1, Day = e.Day,
                         Category = Categories.Of(e.Name),
                     });
                     node.Size += len;
                     node.Files++;
+                    if (e.Day > node.Day) node.Day = e.Day;
                     Interlocked.Add(ref BytesScanned, len);
                     Interlocked.Increment(ref FilesScanned);
                 }
@@ -208,12 +211,18 @@ public sealed class Scanner
             {
                 foreach (var s in subdirs) ScanDir(s.node, s.path, depth + 1);
             }
-            foreach (var (d, _) in subdirs) { node.Size += d.Size; node.Files += d.Files; }
+            foreach (var (d, _) in subdirs) { node.Size += d.Size; node.Files += d.Files; if (d.Day > node.Day) node.Day = d.Day; }
         }
 
         children.Sort(Node.BySizeDesc);
         children.TrimExcess();
         node.Children = children;
+    }
+
+    private static int DayOf(DateTimeOffset write, DateTimeOffset created)
+    {
+        long t = Math.Max(write.UtcTicks, created.UtcTicks);
+        return (int)(t / TimeSpan.TicksPerDay);
     }
 
     private static bool IsLink(string dir)
@@ -283,6 +292,21 @@ public static class Fmt
     }
 
     public static string Count(long n) => n.ToString("N0", Es);
+
+    public static int Today => (int)(DateTime.UtcNow.Ticks / TimeSpan.TicksPerDay);
+
+    /// <summary>"hoy", "hace 3 días", "hace 5 meses", "hace 2 años".</summary>
+    public static string Ago(int day)
+    {
+        if (day <= 0) return "fecha desconocida";
+        int d = Today - day;
+        if (d <= 0) return "hoy";
+        if (d == 1) return "ayer";
+        if (d < 31) return $"hace {d} días";
+        if (d < 365) { int m = Math.Max(1, d / 30); return m == 1 ? "hace 1 mes" : $"hace {m} meses"; }
+        int y = d / 365;
+        return y == 1 ? "hace 1 año" : $"hace {y} años";
+    }
 
     public static string Pct(double p) => p <= 0 ? "0 %" : p < 0.1 ? "<0,1 %" : p.ToString(p < 10 ? "0.0" : "0", Es) + " %";
 }

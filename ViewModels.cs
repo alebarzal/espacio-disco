@@ -34,8 +34,8 @@ public sealed class ItemVM
             PctText = Fmt.Pct(pct),
             Detail = detail ?? n.Kind switch
             {
-                NodeKind.Directory => $"{Fmt.Count(n.Files)} archivos" + (n.Denied ? " · sin acceso a parte" : ""),
-                NodeKind.File => Categories.Names[n.Category],
+                NodeKind.Directory => $"{Fmt.Count(n.Files)} archivos" + (n.Day > 0 ? $" · cambiado {Fmt.Ago(n.Day)}" : "") + (n.Denied ? " · sin acceso a parte" : ""),
+                NodeKind.File => Categories.Names[n.Category] + (n.Day > 0 ? $" · cambiado {Fmt.Ago(n.Day)}" : ""),
                 NodeKind.Synthetic => "Paginación, instantáneas, carpetas protegidas…",
                 _ => "",
             },
@@ -72,6 +72,45 @@ public sealed class DriveVM
             BarBrush = Palette.Brush(usedPct > 90 ? System.Windows.Media.Color.FromRgb(0xE8, 0x5D, 0x55)
                                     : usedPct > 75 ? System.Windows.Media.Color.FromRgb(0xF0, 0xA8, 0x3C)
                                     : System.Windows.Media.Color.FromRgb(0x4F, 0x9D, 0xF7)),
+        };
+    }
+}
+
+public sealed class GroupVM
+{
+    private const int MaxItems = 60;
+
+    public required SuggestionGroup Group { get; init; }
+    public string Title => Group.Title;
+    public string Description => Group.Description;
+    public string Badge => Advisor.Label(Group.Verdict);
+    public string Icon => Advisor.Icon(Group.Verdict);
+    public Brush BadgeBrush => Palette.Brush(Advisor.ColorOf(Group.Verdict));
+    public string TotalText => Fmt.Size(Group.Total);
+    public string CountText => Group.Items.Count == 1 ? "1 elemento" : $"{Fmt.Count(Group.Items.Count)} elementos";
+    public bool IsExpanded { get; init; }
+    public List<ItemVM> Items { get; init; } = new();
+    public string MoreText => $"… y {Fmt.Count(Group.Items.Count - MaxItems)} más (los más pequeños)";
+    public Visibility MoreVisibility => Group.Items.Count > MaxItems ? Visibility.Visible : Visibility.Collapsed;
+
+    public string ActionText => Group.Action switch
+    {
+        GroupAction.Recycle => $"Mover todo a la papelera ({Fmt.Size(Group.Total)})",
+        GroupAction.Cleanmgr => "Abrir el Liberador de espacio",
+        GroupAction.Apps => "Abrir Configuración → Aplicaciones",
+        _ => "",
+    };
+    public Visibility ActionVisibility => Group.Action == GroupAction.None ? Visibility.Collapsed : Visibility.Visible;
+
+    public static GroupVM From(SuggestionGroup g, bool expanded)
+    {
+        var color = Advisor.ColorOf(g.Verdict);
+        long top = g.Items.Count > 0 ? Math.Max(1, g.Items[0].node.Size) : 1;
+        return new GroupVM
+        {
+            Group = g,
+            IsExpanded = expanded,
+            Items = g.Items.Take(MaxItems).Select(i => ItemVM.From(i.node, top, color, i.detail)).ToList(),
         };
     }
 }
