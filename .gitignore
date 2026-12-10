@@ -1,0 +1,6 @@
+bin/
+obj/
+publicado/
+*.user
+.vs/
+captura.png
